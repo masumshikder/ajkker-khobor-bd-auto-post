@@ -1,10 +1,21 @@
 ﻿name: Auto Post News
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      post_title:
+        description: News post title
+        required: true
+        type: string
+      post_url:
+        description: News article URL
+        required: true
+        type: string
+      image_url:
+        description: News image URL
+        required: true
+        type: string
 permissions:
-  contents: write
+  contents: read
 jobs:
   post-news:
     runs-on: ubuntu-latest
@@ -18,16 +29,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libraqm-dev libharfbuzz-dev libfribidi-dev fonts-noto-core
-          pip install -q requests beautifulsoup4 pillow
-      - name: Run Pro Auto Poster
+          pip install -q requests pillow
+      - name: Run Auto Poster
         env:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_ACCESS_TOKEN: ${{ secrets.FB_ACCESS_TOKEN }}
+          INPUT_TITLE: ${{ inputs.post_title }}
+          INPUT_URL: ${{ inputs.post_url }}
+          INPUT_IMAGE: ${{ inputs.image_url }}
         run: python auto_post.py
-      - name: Save state
-        run: |
-          git config user.name "AutoBot"
-          git config user.email "bot@https://github.com"
-          git add last_id.txt
-          git commit -m "Update latest post ID" || exit 0
-          git push
