@@ -1,20 +1,19 @@
 ﻿import os
 import requests
-from bs4 import BeautifulSoup
 from io import BytesIO
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-SITE_URL = "https://ajkerkhoborbd.com"
 TEMPLATE_PATH = "template_blue.png"
-FONT_URL = "https://github.com"
+FONT_URL = "https://githubusercontent.com"
 FONT_PATH = "HindSiliguri-Bold.ttf"
-STATE_FILE = "last_post.txt"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 FB_ACCESS_TOKEN = os.environ.get("FB_ACCESS_TOKEN")
 if not os.path.exists(FONT_PATH):
     try:
-        open(FONT_PATH, "wb").write(requests.get(FONT_URL, timeout=15).content)
+        r = requests.get(FONT_URL, timeout=15)
+        if r.status_code == 200 and len(r.content) > 10000:
+            open(FONT_PATH, "wb").write(r.content)
     except Exception as e:
         print("Font download error:", e)
 def get_bengali_date():
@@ -65,28 +64,6 @@ def generate_photocard(title, image_url, output_path="photocard.jpg"):
         y_text += 72
     base.convert("RGB").save(output_path, "JPEG", quality=95)
     return output_path
-def fetch_latest_article():
-    posted_urls = set()
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            posted_urls = set(line.strip() for line in f if line.strip())
-    res_site = requests.get(SITE_URL, headers=HEADERS, timeout=15)
-    soup = BeautifulSoup(res_site.text, "html.parser")
-    for a in soup.find_all("a", href=True):
-        href = a["href"].strip()
-        if href.startswith("/"):
-            href = SITE_URL + href
-        if href.startswith(SITE_URL) and "/news/" in href and href not in posted_urls:
-            news_soup = BeautifulSoup(requests.get(href, headers=HEADERS, timeout=15).text, "html.parser")
-            og_t = news_soup.find("meta", property="og:title")
-            title = og_t["content"].strip() if og_t and og_t.get("content") else (news_soup.title.string.strip() if news_soup.title else "")
-            og_i = news_soup.find("meta", property="og:image")
-            img_url = og_i["content"].strip() if og_i and og_i.get("content") else ""
-            if "1762782987" in img_url or "creativesoft" in img_url:
-                img_url = ""
-            if title:
-                return {"title": title, "link": href, "image": img_url}
-    return None
 def post_to_facebook(image_path, title, article_url):
     fb_base = "https://facebook.com"
     caption = f"{title}\n\nবিস্তারিত পড়ুন প্রথম কমেন্টের লিংকে 👇"
@@ -107,12 +84,11 @@ def post_to_facebook(image_path, title, article_url):
     )
     print("SUCCESS! Posted to Facebook:", title)
 if __name__ == "__main__":
-    article = fetch_latest_article()
-    if not article:
-        print("No new post found or already posted.")
+    title = os.environ.get("INPUT_TITLE", "").strip()
+    url = os.environ.get("INPUT_URL", "").strip()
+    img = os.environ.get("INPUT_IMAGE", "").strip()
+    if title and url:
+        card = generate_photocard(title, img)
+        post_to_facebook(card, title, url)
     else:
-        print("Processing:", article["title"])
-        card = generate_photocard(article["title"], article["image"])
-        post_to_facebook(card, article["title"], article["link"])
-        with open(STATE_FILE, "a", encoding="utf-8") as f:
-            f.write(article["link"] + "\n")
+        print("Waiting for website trigger.")
