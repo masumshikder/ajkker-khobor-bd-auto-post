@@ -6,7 +6,7 @@ from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 SITE_URL = "https://ajkerkhoborbd.com"
 TEMPLATE_PATH = "template_blue.png"
-FONT_URL = "https://githubusercontent.com"
+FONT_URL = "https://github.com"
 FONT_PATH = "HindSiliguri-Bold.ttf"
 STATE_FILE = "last_post.txt"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
