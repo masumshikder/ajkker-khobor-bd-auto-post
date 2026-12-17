@@ -4,7 +4,7 @@ from io import BytesIO
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 TEMPLATE_PATH = "template_blue.png"
-FONT_URL = "https://githubusercontent.com"
+FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/hindsiliguri/HindSiliguri-Bold.ttf"
 FONT_PATH = "HindSiliguri-Bold.ttf"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
@@ -65,7 +65,7 @@ def generate_photocard(title, image_url, output_path="photocard.jpg"):
     base.convert("RGB").save(output_path, "JPEG", quality=95)
     return output_path
 def post_to_facebook(image_path, title, article_url):
-    fb_base = "https://facebook.com"
+    fb_base = "https://graph.facebook.com/v21.0"
     caption = f"{title}\n\nবিস্তারিত পড়ুন প্রথম কমেন্টের লিংকে 👇"
     with open(image_path, "rb") as img:
         res = requests.post(
@@ -92,3 +92,4 @@ if __name__ == "__main__":
         post_to_facebook(card, title, url)
     else:
         print("Waiting for website trigger.")
+
