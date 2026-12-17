@@ -1,0 +1,81 @@
+
+name: Auto Post News
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  post-news:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Setup and Run Auto Poster
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_ACCESS_TOKEN: ${{ secrets.FB_ACCESS_TOKEN }}
+        run: |
+          pip install requests beautifulsoup4 feedparser pillow
+          python - << 'EOF'
+          import os, textwrap, requests, feedparser
+          from bs4 import BeautifulSoup
+          from io import BytesIO
+          from PIL import Image, ImageDraw, ImageFont
+
+          PAGE_ID = os.environ["FB_PAGE_ID"]
+          ACCESS_TOKEN = os.environ["FB_ACCESS_TOKEN"]
+          RSS_URL = "https://ajkerkhoborbd" + ".com/feed"
+          FONT_URL = "https://raw.githubusercontent" + ".com/google/fonts/main/ofl/hind/Hind-Bold.ttf"
+          FB_BASE = "https://graph.facebook" + ".com/v21.0"
+          LAST_FILE = "last_post.txt"
+
+          open("font.ttf", "wb").write(requests.get(FONT_URL).content)
+          last_link = open(LAST_FILE).read().strip() if os.path.exists(LAST_FILE) else ""
+
+          feed = feedparser.parse(RSS_URL)
+          if feed.entries:
+              latest = feed.entries[0]
+              if latest.link != last_link:
+                  img_url = latest.media_content[0].get("url", "") if "media_content" in latest and latest.media_content else ""
+                  if not img_url:
+                      soup = BeautifulSoup(requests.get(latest.link, timeout=15).text, "html.parser")
+                      og = soup.find("meta", property="og:image")
+                      if og: img_url = og.get("content", "")
+
+                  card = Image.new("RGB", (1080, 1080), (175, 15, 25))
+                  if img_url:
+                      news_img = Image.open(BytesIO(requests.get(img_url, timeout=15).content)).convert("RGB").resize((1000, 560))
+                      card.paste(news_img, (40, 40))
+
+                  draw = ImageDraw.Draw(card)
+                  draw.rectangle([(40, 620), (1040, 1040)], fill=(255, 255, 255))
+                  t_font = ImageFont.truetype("font.ttf", 46)
+                  b_font = ImageFont.truetype("font.ttf", 28)
+                  wrapped = "\n".join(textwrap.wrap(latest.title, width=32)[:4])
+                  draw.multiline_text((70, 650), wrapped, fill=(15, 15, 15), font=t_font, spacing=12)
+                  draw.text((70, 975), "AJKER KHOBOR BD  |  ajkerkhoborbd.com", fill=(175, 15, 25), font=b_font)
+                  card.save("photocard.jpg", quality=95)
+
+                  with open("photocard.jpg", "rb") as img:
+                      res = requests.post(f"{FB_BASE}/{PAGE_ID}/photos", data={"caption": f"{latest.title}\n\nবিস্তারিত কমেন্টে 👇", "access_token": ACCESS_TOKEN}, files={"source": img}).json()
+                  post_id = res.get("post_id") or res.get("id")
+                  if post_id:
+                      requests.post(f"{FB_BASE}/{post_id}/comments", data={"message": f"বিস্তারিত পড়ুন: {latest.link}", "access_token": ACCESS_TOKEN})
+                      open(LAST_FILE, "w").write(latest.link)
+                      print("SUCCESS:", latest.title)
+                  else:
+                      print("FB ERROR:", res)
+          EOF
+      - name: Save state
+        run: |
+          git config user.name "AutoBot"
+          git config user.email "bot@https://github.com"
+          git add last_post.txt
+          git commit -m "Update last post" || exit 0
+          git push
