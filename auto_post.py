@@ -1,11 +1,15 @@
 ﻿import os
+import re
 import requests
+from bs4 import BeautifulSoup
 from io import BytesIO
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+SITE_URL = "https://ajkerkhoborbd" + ".com"
 TEMPLATE_PATH = "template_blue.png"
-FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/hindsiliguri/HindSiliguri-Bold.ttf"
+FONT_URL = "https://raw.githubusercontent" + ".com/google/fonts/main/ofl/hindsiliguri/HindSiliguri-Bold.ttf"
 FONT_PATH = "HindSiliguri-Bold.ttf"
+ID_FILE = "last_id.txt"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID")
 FB_ACCESS_TOKEN = os.environ.get("FB_ACCESS_TOKEN")
@@ -64,8 +68,39 @@ def generate_photocard(title, image_url, output_path="photocard.jpg"):
         y_text += 72
     base.convert("RGB").save(output_path, "JPEG", quality=95)
     return output_path
+def find_newest_post():
+    last_id = 0
+    if os.path.exists(ID_FILE):
+        val = open(ID_FILE).read().strip()
+        if val.isdigit():
+            last_id = int(val)
+    res = requests.get(SITE_URL, headers=HEADERS, timeout=15)
+    soup = BeautifulSoup(res.text, "html.parser")
+    candidates = {}
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if href.startswith("/"):
+            href = SITE_URL + href
+        m = re.search(r'/news/(\d+)/', href)
+        if m and href.startswith(SITE_URL):
+            pid = int(m.group(1))
+            candidates[pid] = href
+    if not candidates:
+        return None
+    max_id = max(candidates.keys())
+    if max_id <= last_id:
+        return None
+    target_url = candidates[max_id]
+    news_soup = BeautifulSoup(requests.get(target_url, headers=HEADERS, timeout=15).text, "html.parser")
+    og_t = news_soup.find("meta", property="og:title")
+    title = og_t["content"].strip() if og_t and og_t.get("content") else (news_soup.title.string.strip() if news_soup.title else "")
+    og_i = news_soup.find("meta", property="og:image")
+    img_url = og_i["content"].strip() if og_i and og_i.get("content") else ""
+    if "1762782987" in img_url or "creativesoft" in img_url:
+        img_url = ""
+    return {"id": max_id, "title": title, "link": target_url, "image": img_url}
 def post_to_facebook(image_path, title, article_url):
-    fb_base = "https://graph.facebook.com/v21.0"
+    fb_base = "https://graph.facebook" + ".com/v21.0"
     caption = f"{title}\n\nবিস্তারিত পড়ুন প্রথম কমেন্টের লিংকে 👇"
     with open(image_path, "rb") as img:
         res = requests.post(
@@ -84,14 +119,11 @@ def post_to_facebook(image_path, title, article_url):
     )
     print("SUCCESS! Posted to Facebook:", title)
 if __name__ == "__main__":
-    title = os.environ.get("INPUT_TITLE", "").strip()
-    url = os.environ.get("INPUT_URL", "").strip()
-    img = os.environ.get("INPUT_IMAGE", "").strip()
-    if title and url:
-        card = generate_photocard(title, img)
-        post_to_facebook(card, title, url)
+    post = find_newest_post()
+    if not post:
+        print("কোনো নতুন নিউজ নেই (সব আপডেট আছে)।")
     else:
-        print("Waiting for website trigger.")
-
-
-
+        print(f"নতুন নিউজ পাওয়া গেছে (ID: {post['id']}):", post["title"])
+        card = generate_photocard(post["title"], post["image"])
+        post_to_facebook(card, post["title"], post["link"])
+        open(ID_FILE, "w").write(str(post["id"]))
