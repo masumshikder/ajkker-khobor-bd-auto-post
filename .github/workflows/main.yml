@@ -10,19 +10,20 @@ permissions:
 jobs:
   post-news:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Setup and Run Auto Poster
+      - name: Run Pro Auto Poster
         env:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_ACCESS_TOKEN: ${{ secrets.FB_ACCESS_TOKEN }}
         run: |
-          pip install requests beautifulsoup4 feedparser pillow
+          pip install -q requests beautifulsoup4 pillow
           python - << 'EOF'
-          import os, textwrap, requests, feedparser
+          import os, textwrap, requests
           from bs4 import BeautifulSoup
           from io import BytesIO
           from PIL import Image, ImageDraw, ImageFont
@@ -33,60 +34,82 @@ jobs:
           FONT_URL = "https://raw.githubusercontent" + ".com/google/fonts/main/ofl/hind/Hind-Bold.ttf"
           FB_BASE = "https://graph.facebook" + ".com/v21.0"
           LAST_FILE = "last_post.txt"
+          HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
-          open("font.ttf", "wb").write(requests.get(FONT_URL).content)
+          try:
+              open("font.ttf", "wb").write(requests.get(FONT_URL, timeout=15).content)
+          except Exception as e:
+              print("Font error:", e)
+
           last_link = open(LAST_FILE).read().strip() if os.path.exists(LAST_FILE) else ""
+          latest_link = ""
 
-          latest_link, latest_title, img_url = "", "", ""
-          for path in ["/feed", "/rss", "/sitemap.xml"]:
-              feed = feedparser.parse(SITE_URL + path)
-              if feed.entries:
-                  latest_link = feed.entries[0].link
-                  latest_title = getattr(feed.entries[0], "title", "")
-                  break
-
-          if not latest_link:
-              soup = BeautifulSoup(requests.get(SITE_URL, timeout=15).text, "html.parser")
+          try:
+              res_site = requests.get(SITE_URL, headers=HEADERS, timeout=15)
+              soup = BeautifulSoup(res_site.text, "html.parser")
               for a in soup.find_all("a", href=True):
-                  href = a["href"]
-                  if SITE_URL in href and len(href) > len(SITE_URL) + 10 and not any(x in href for x in ["/category/", "/tag/", "/page/", "#"]):
-                      latest_link = href
-                      break
+                  href = a["href"].strip()
+                  if href.startswith("/"):
+                      href = SITE_URL + href
+                  if href.startswith(SITE_URL) and len(href) > len(SITE_URL) + 12:
+                      if not any(x in href for x in ["/category/", "/tag/", "/page/", "/author/", "/contact", "/about", "#"]):
+                          latest_link = href
+                          break
+          except Exception as e:
+              print("Site fetch error:", e)
 
-          print("Found latest link:", latest_link)
+          print("Detected Latest News Link:", latest_link)
 
           if latest_link and latest_link != last_link:
-              soup = BeautifulSoup(requests.get(latest_link, timeout=15).text, "html.parser")
-              if not latest_title:
-                  og_t = soup.find("meta", property="og:title")
-                  latest_title = og_t["content"] if og_t else (soup.title.string if soup.title else "বিস্তারিত পড়ুন")
-              og_i = soup.find("meta", property="og:image")
-              if og_i:
-                  img_url = og_i.get("content", "")
+              news_soup = BeautifulSoup(requests.get(latest_link, headers=HEADERS, timeout=15).text, "html.parser")
+              og_t = news_soup.find("meta", property="og:title")
+              latest_title = og_t["content"].strip() if og_t and og_t.get("content") else (news_soup.title.string.strip() if news_soup.title else "আজকের খবর বিডি")
+              og_i = news_soup.find("meta", property="og:image")
+              img_url = og_i["content"].strip() if og_i and og_i.get("content") else ""
 
               card = Image.new("RGB", (1080, 1080), (175, 15, 25))
               if img_url:
-                  news_img = Image.open(BytesIO(requests.get(img_url, timeout=15).content)).convert("RGB").resize((1000, 560))
-                  card.paste(news_img, (40, 40))
+                  try:
+                      news_img = Image.open(BytesIO(requests.get(img_url, headers=HEADERS, timeout=15).content)).convert("RGB").resize((1000, 560))
+                      card.paste(news_img, (40, 40))
+                  except Exception as e:
+                      print("Image load error:", e)
 
               draw = ImageDraw.Draw(card)
-              draw.rectangle([(40, 620), (1040, 1040)], fill=(255, 255, 255))
-              t_font = ImageFont.truetype("font.ttf", 46)
-              b_font = ImageFont.truetype("font.ttf", 28)
+              draw.rectangle([(40, 620), (1040, 955)], fill=(255, 255, 255))
+              draw.rectangle([(40, 955), (1040, 1040)], fill=(140, 10, 20))
+              try:
+                  t_font = ImageFont.truetype("font.ttf", 44)
+                  b_font = ImageFont.truetype("font.ttf", 28)
+              except:
+                  t_font = b_font = ImageFont.load_default()
+
               wrapped = "\n".join(textwrap.wrap(latest_title, width=32)[:4])
               draw.multiline_text((70, 650), wrapped, fill=(15, 15, 15), font=t_font, spacing=12)
-              draw.text((70, 975), "AJKER KHOBOR BD  |  ajkerkhoborbd.com", fill=(175, 15, 25), font=b_font)
+              draw.text((70, 980), "AJKER KHOBOR BD   |   ajkerkhoborbd.com", fill=(255, 255, 255), font=b_font)
               card.save("photocard.jpg", quality=95)
 
               with open("photocard.jpg", "rb") as img:
-                  res = requests.post(f"{FB_BASE}/{PAGE_ID}/photos", data={"caption": f"{latest_title}\n\nবিস্তারিত কমেন্টে 👇", "access_token": ACCESS_TOKEN}, files={"source": img}).json()
+                  res = requests.post(
+                      f"{FB_BASE}/{PAGE_ID}/photos",
+                      data={"caption": f"{latest_title}\n\nবিস্তারিত পড়ুন কমেন্টের লিংকে 👇", "access_token": ACCESS_TOKEN},
+                      files={"source": img},
+                      timeout=20
+                  ).json()
+
               post_id = res.get("post_id") or res.get("id")
               if post_id:
-                  requests.post(f"{FB_BASE}/{post_id}/comments", data={"message": f"বিস্তারিত পড়ুন: {latest_link}", "access_token": ACCESS_TOKEN})
+                  requests.post(
+                      f"{FB_BASE}/{post_id}/comments",
+                      data={"message": f"বিস্তারিত পড়ুন: {latest_link}", "access_token": ACCESS_TOKEN},
+                      timeout=15
+                  )
                   open(LAST_FILE, "w").write(latest_link)
-                  print("SUCCESS:", latest_title)
+                  print("SUCCESS! Posted to Facebook:", latest_title)
               else:
-                  print("FB ERROR:", res)
+                  print("FACEBOOK API ERROR:", res)
+          else:
+              print("No new post found or already posted.")
           EOF
       - name: Save state
         run: |
@@ -94,6 +117,6 @@ jobs:
             git config user.name "AutoBot"
             git config user.email "bot@https://github.com"
             git add last_post.txt
-            git commit -m "Update last post" || exit 0
+            git commit -m "Update last posted news" || exit 0
             git push
           fi
